@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <style>
+        body {
+            background-color: purple;
+            color: white;
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        .container {
+            text-align: center;
+            padding: 50px;
+        }
+
+        h1 {
+            font-size: 2em;
+            margin-bottom: 10px;
+        }
+
+        p {
+            font-size: 1.2em;
+            margin-bottom: 30px;
+        }
+
+        .button {
+            background-color: orange;
+            color: white;
+            padding: 15px 32px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            margin: 4px 2px;
+            cursor: pointer;
+        }
+
+        .cart-icon {
+            width: 100px;
+            height: 100px;
+            margin-bottom: 20px;
+            background: url('cart-icon.png') no-repeat center;
+            background-size: contain;
+        }
+
+        #groceryForm {
+            display: none;
+            margin-top: 20px;
+        }
+
+        #groceryList {
+            width: 300px;
+            height: 200px;
+        }
+
+        .button-container {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        #cartDisplay {
+            display: none;
+            margin-top: 20px;
+        }
+
+        #inventoryLive {
+            display: none;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="cart-icon"></div>
+        <h1>Smart Refrigerator Inventory</h1>
+        <p>Manage your food inventory with our smart refrigerator. Submit your initial list and we'll take care of the
+            rest.</p>
+        <div class="button-container">
+            <button class="button" onclick="showForm()">GET STARTED</button>
+            <button class="button" onclick="displayCart()">Display List</button>
+            <button class="button" onclick="showInventoryLive()">Inventory Live</button>
+        </div>
+        <form id="groceryForm">
+            <label for="groceryItem">Enter your grocery item:</label><br>
+            <input type="text" id="groceryItem" name="groceryItem"><br>
+            <label for="quantity">Enter quantity:</label><br>
+            <input type="number" id="quantity" name="quantity"><br>
+            <input type="button" value="Add to list" onclick="addToCart()">
+        </form>
+        <div id="cartDisplay">
+            <button class="button" onclick="cancel()">Cancel</button>
+            <ul id="cartList"></ul>
+        </div>
+        <div id="inventoryLive">
+            <input type="file" id="imageUpload" accept="image/*">
+            <button class="button" onclick="detectObjects()">Detect Objects</button>
+            <ul id="detectedObjects"></ul>
+        </div>
+    </div>
+    <div class="DisplayJsonData"></div>
+    <div id="comparisonResults" style="display: none;"></div>
+
+    <script>
+        var cart = [];
+        var Newcart = []
+    function showForm() {
+        document.getElementById("groceryForm").style.display = "block";
+        document.getElementById("cartDisplay").style.display = "none";
+        document.getElementById("inventoryLive").style.display = "none";
+    }
+
+    function addToCart() {
+        var item = document.getElementById("groceryItem").value;
+        var quantity = document.getElementById("quantity").value;
+        cart.push({
+            item: item,
+            quantity: quantity
+        });
+        console.log("Cart contents:", cart);
+        alert("Item added to cart. Total items: " + cart.length);
+    }
+
+    function displayCart() {
+        // Clear the DisplayJsonData element
+        var displayElement = document.querySelector('.DisplayJsonData');
+        if (displayElement) {
+            displayElement.textContent = "";
+        }
+
+        document.getElementById("groceryForm").style.display = "none";
+        document.getElementById("cartDisplay").style.display = "block";
+        document.getElementById("inventoryLive").style.display = "none";
+        var cartList = document.getElementById("cartList");
+        cartList.innerHTML = "";
+        for (var i = 0; i < cart.length; i++) {
+            var listItem = document.createElement('li');
+            listItem.textContent = cart[i].item + " (Quantity: " + cart[i].quantity + ")";
+            cartList.appendChild(listItem);
+        }
+    }
+
+        function cancel() {
+            document.getElementById("groceryForm").style.display = "none";
+            document.getElementById("cartDisplay").style.display = "none";
+            document.getElementById("inventoryLive").style.display = "none";
+        }
+
+        function showInventoryLive() {
+            document.getElementById("groceryForm").style.display = "none";
+            document.getElementById("cartDisplay").style.display = "none";
+            document.getElementById("inventoryLive").style.display = "block";
+        }
+
+        function detectObjects() {
+            var fileInput = document.getElementById('imageUpload');
+            var file = fileInput.files[0];
+
+            var formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/gdetect_objects', {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(data => {
+                    var displayElement = document.querySelector('.DisplayJsonData');
+
+                    if (displayElement) {
+                        displayElement.textContent = JSON.stringify(data, null, 2);
+
+                        Newcart = [];
+                        Object.keys(data.item_counts).forEach(item => {
+                            Newcart.push({
+                                item: item,
+                                quantity: data.item_counts[item]
+                            });
+                        });
+
+                        // Call the function to find missing items
+                        findMissingItems(cart, Newcart);
+                    } else {
+                        console.error("Element with class 'displayJsonData' not found.");
+                    }
+                })
+                .catch(error => console.error('Error:', error));
+        }
+
+        function findMissingItems(userCart, detectedObjects) {
+            if (!userCart || !detectedObjects) {
+                console.error('Invalid input for finding missing items.');
+                return;
+            }
+
+            var missingItems = [];
+
+            userCart.forEach(userCartItem => {
+                var itemName = userCartItem.item.toLowerCase();
+                var userQuantity = parseInt(userCartItem.quantity) || 0;
+                var detectedQuantity = detectedObjects.find(item => item.item.toLowerCase() === itemName)?.quantity || 0;
+
+                if (userQuantity > detectedQuantity) {
+                    var quantityDifference = userQuantity - detectedQuantity;
+                    missingItems.push({
+                        item: itemName,
+                        quantity: quantityDifference
+                    });
+                }
+            });
+
+            if (missingItems.length > 0) {
+                var comparisonResultsElement = document.getElementById('comparisonResults');
+                comparisonResultsElement.style.display = 'block';
+                comparisonResultsElement.textContent = 'Missing items in the detected objects: ' + JSON.stringify(missingItems);
+            } else {
+                var comparisonResultsElement = document.getElementById('comparisonResults');
+                comparisonResultsElement.style.display = 'block';
+                comparisonResultsElement.textContent = 'All items required present in the image'
+            }
+        }
+        
+    </script>
+</body>
+
+</html>
